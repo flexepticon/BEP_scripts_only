@@ -1,163 +1,132 @@
-from rdkit import Chem
-from rdkit.Chem import AllChem
-import os
-import nglview as nv
-from ase.calculators.lj import LennardJones
-from ase.calculators.emt import EMT
-from ase.optimize import BFGS, LBFGS, FIRE, FIRE2
-from ase.io import write, read
-from ase.mep.neb import NEB
+from ase.io import read, write
+from ase.optimize import BFGS, LBFGS, FIRE, FIRE2, MDMin
+from argparse import ArgumentParser
 from mace.calculators import mace_mp
 import numpy as np
-import matplotlib.pyplot as plt
-import pandas as pd
-from ase.constraints import FixBondLength, FixBondLengths, Hookean, FixAtoms
-import shutil
-from BEP.kabsch import kabsch_numpy
-from ase.geometry.analysis import Analysis
-from ase.geometry import get_distances
-from BEP.supplementary import save_neb_results
+from for_constraints import *
+from kabsch import kabsch_numpy
+import os
+from ase.mep.neb import NEB
+from ase.mep.dyneb import DyNEB
+from ase.constraints import FixAtoms
+from supplementary import save_neb_results
 
-def get_oh_bonds(mol):
-    ana = Analysis(mol)
-    bonds = ana.get_bonds('O', 'H', unique=True)
-    bonds = np.array(bonds)
-    bonds = bonds[0]
-    return bonds
+def main():
+    parser = ArgumentParser(description="Optimize a molecule using ASE and MACE")
+    parser.add_argument("--input_folder", '-i', type = str,  help="Path to folder where input files will be saved")
+    parser.add_argument("--output_folder", '-o', type = str, help="Path to folder where results will be saved")
+    parser.add_argument("--index_file", '-n', help="Path to index file")
 
-def get_cc_bonds(mol):
-    ana = Analysis(mol)
-    bonds = ana.get_bonds('C', 'C', unique=True)
-    bonds = np.array(bonds)
-    bonds = bonds[0]
-    return bonds
+    parser.add_argument("--kabsch", '-ka', default='T', help="Whether to use kabsch method")
+    parser.add_argument("--climb", '-ci', default='F', help="Whether to use Climbing Image")
+    parser.add_argument("--k_spring", '-kf', type = float, default=0.05, help="Whether to use kabsch method")
+    
+    parser.add_argument("--optimizer", '-opt', choices=["BFGS", "LBFGS", "FIRE", "FIRE2", "MDMin"], default="FIRE", help="Choice of optimizer (default: BFGS)")
+    parser.add_argument("--tol", '-t', type=float, default=0.1, help="Tolerance for the optimization (default: 0.1 eV/Å)")
+    parser.add_argument("--max_iter", '-maxit', type=int, default=1000, help="Maximal number of iterations")
+    parser.add_argument("--constraints", '-c', type=str, default='all', help="Types of atoms to constrain. Either 'all', 'cat', or 'none'")
+    parser.add_argument("--big_model", '-b', type=str, default='F', help="Whether use big MACE model")
+    args = parser.parse_args()
 
-def get_rh_o_bonds(mol):
-    ana = Analysis(mol)
-    bonds = ana.get_bonds('Rh', 'O', unique=True)
-    bonds = np.array(bonds)
-    bonds = bonds[0]
-    return bonds
+    # Set up the MACE calculator
+    model = 'medium'
+    if args.big_model == 'T':
+        model = 'large'
 
-def get_co_bonds(mol):
-    ana = Analysis(mol)
-    bonds = ana.get_bonds('C', 'O', unique=True)
-    bonds = np.array(bonds)
-    bonds = bonds[0]
-    return bonds
+    climb = False
+    if args.climb == 'T':
+        climb = True
 
-def get_ch_bonds(mol):
-    ana = Analysis(mol)
-    bonds = ana.get_bonds('C', 'H', unique=True)
-    bonds = np.array(bonds)
-    bonds = bonds[0]
-    return bonds
-
-workingdir = './working_dir'
-ase_mol1 = read(workingdir + '/start.xyz')
-ase_mol2 = read(workingdir + '/final.xyz')
-ch = get_ch_bonds(ase_mol1)
-restr_ch = FixBondLengths(ch, tolerance=1e-3)
-
-c1 = get_cc_bonds(ase_mol1)
-whatever = c1.copy()
-print(whatever.shape)
-to_delete = np.array([4, 5])
-matches = np.all(c1 == to_delete[:, np.newaxis].T, axis=1)
-row_idx = np.where(matches)[0][0] 
-whatever = np.delete(whatever, row_idx, axis=0)
-to_delete = np.array([5, 6])
-matches = np.all(c1 == to_delete[:, np.newaxis].T, axis=1)
-row_idx = np.where(matches)[0][0] 
-whatever = np.delete(whatever, row_idx, axis=0)
-to_delete = np.array([5, 11])
-matches = np.all(c1 == to_delete[:, np.newaxis].T, axis=1)
-row_idx = np.where(matches)[0][0] 
-whatever = np.delete(whatever, row_idx, axis=0)
-restr_cc = []
-for i in range(whatever.shape[0]):
-    restr_cc.append(Hookean(whatever[i][0], int(whatever[i][1]), k=10, rt=1.5))
-
-rho = get_rh_o_bonds(ase_mol1)
-restr_rho = FixBondLengths(rho, tolerance=1e-3)
-
-oh = get_oh_bonds(ase_mol1)
-restr_oh = FixBondLengths(oh, tolerance=1e-3)
-
-co = get_co_bonds(ase_mol1)
-restr_co = []
-for i in range(co.shape[0]):
-    restr_co.append(Hookean(co[i][0], int(co[i][1]), k=10, rt=1.43))
-
-restr1 = [restr_ch, restr_rho, restr_oh] + restr_cc + restr_co
+    indices = np.loadtxt(args.index_file)
 
 
+    
+    '''if args.kabsch == 'T':
+        coords_start = start.get_scaled_positions()
+        coords_final= final.get_scaled_positions()
+        r1, t1, rmsd1 = kabsch_numpy(coords_start, coords_final)
+        coords_start = coords_start.copy().dot(r1.T)+t1
+        start.set_positions(coords_start)'''
 
-n_im = 8
-ase_mol1.set_constraint(restr1)
-ase_mol2.set_constraint()
-images = [ase_mol1]
-for i in range(1, n_im - 1):
-    if i < n_im//2 -1:
-         r = restr1
-    else:
-         r = restr1 + [Hookean(4,11, k=5, rt = 0)]
-    im = ase_mol1.copy()
-    im.set_constraint(r)
-    images.append(im)
-images.append(ase_mol2)
+    images = []
+    files = sorted(list(os.listdir(args.input_folder)))
+    print(type(files))
+    for file in files:
+        if '.xyz' in file:
+            img = read(args.input_folder+'/'+file)
+            images.append(img)
 
-for image in images:
+    for image in images:
         calc = mace_mp(model="medium", dispersion=False, 
                       default_dtype="float64", device='cuda')
         image.calc = calc
+
+    for endpoint in [images[0], images[-1]]:
+        endpoint.set_constraint(FixAtoms(indices=[i for i in range(len(endpoint))]))
+
+    constr = create_hookean_constraint([[int(indices[0]), int(indices[2])]], k = 5, rt = 1)
+    if args.constraints == 'cat':
+        constr = constr + create_hookean_constraint([[int(indices[2]), int(indices[4])]], 20, 2.3)
+        rh_o = get_rh_o_bonds(images[0])
+        constr = constr + create_hookean_constraint(rh_o, k=5, rt=2.1)
+        rhrh = get_rh_rh_bonds(images[0])
+        constr = constr + create_hookean_constraint(rhrh, k=5, rt=2.45)
+        for i in range(1, len(images)-1):
+            images[i].set_constraint(constr.copy())
+    elif args.constraints == 'all':
+        constr = constr + get_all_constraints(images[0], exclude=[[int(indices[0]), int(indices[3])]])
+        n_im = len(images)
+        for i in range(1, n_im - 1):
+            '''if i < n_im//2:
+                r = constr.copy() + [Hookean(int(indices[0]), int(indices[3]), k=4-2*i/(n_im/2), rt = 1.65), Hookean(int(indices[0]), int(indices[2]), k= 4*i/(n_im/2), rt = 1.65)]
+            else:
+                if i == n_im//2:
+                    r = constr.copy() + [Hookean(int(indices[0]), int(indices[2]), k=5, rt = 1.65), Hookean(int(indices[0]), int(indices[3]), k=5, rt = 1.65)]
+                else:
+                    r = constr.copy() + [Hookean(int(indices[0]), int(indices[2]), k=5+2*(i-n_im/2)/(n_im/2), rt = 1.65)]
+            '''
+            r = constr.copy()
+            images[i].set_constraint(r.copy())
+
+    images[0].set_constraint(FixAtoms(indices=range(len(endpoint))))
+    images[-1].set_constraint(FixAtoms(indices=range(len(endpoint))))
     
-neb = NEB(images, climb=False)
-neb.interpolate(method='linear', apply_constraint=True)
-neb.interpolate(method='idpp', apply_constraint=True)
+    neb = DyNEB(images, climb=climb, k = args.k_spring)
 
-
-#c1 = np.row_stack((c1, get_co_bonds(ase_mol1)))
-#c1 = np.row_stack((c1, get_rh_o_bonds(ase_mol1)))
-#c1 = np.row_stack((c1, get_cc_bonds(ase_mol1)))
-ch = get_ch_bonds(ase_mol1)
-restr_ch = FixBondLengths(ch, tolerance=5e-2)
-
-rho = get_rh_o_bonds(ase_mol1)
-restr_rho = FixBondLengths(rho, tolerance=5e-2)
-
-oh = get_oh_bonds(ase_mol1)
-restr_oh = FixBondLengths(oh, tolerance=5e-2)
-
-co = get_co_bonds(ase_mol1)
-restr_co = []
-for i in range(co.shape[0]):
-    restr_co.append(Hookean(co[i][0], int(co[i][1]), k=10, rt=1.6))
-
-restr_cc = []
-for i in range(whatever.shape[0]):
-    restr_cc.append(Hookean(whatever[i][0], int(whatever[i][1]), k=30, rt=1.7))
-
-'''cat_o = get_rh_o_bonds(ase_mol1)
-cat_o = set([int(el) for el in cat_o.flatten()])
-restr_cat_o = FixAtoms(cat_o, tolerance=1e-2)'''
-
-restr1 = [restr_ch, restr_rho, restr_oh] + restr_cc + restr_co
-for i in range(1, n_im - 1):
-    im = images[i]
-    if i < n_im//2 -1:
-         r = restr1
+    if args.tol >=0.5:
+        maxstep = 0.2
+    elif args.tol >0.3:
+        maxstep = 0.1
     else:
-         r = restr1 + [Hookean(4,11, k=10, rt = 0)]
-    im.set_constraint(r)
+        maxstep = 0.05
 
-optimizer = FIRE(neb, trajectory=None, maxstep=0.1)
-optimizer.run(fmax=2, steps = 5_000)
+        # Choose the optimizer
+    if args.optimizer == "BFGS":
+        optimizer = BFGS(neb, trajectory=None, maxstep=maxstep)
+    elif args.optimizer == "LBFGS":
+        optimizer = LBFGS(neb, trajectory=None, maxstep=maxstep)
+    elif args.optimizer == "FIRE":
+        optimizer = FIRE(neb, trajectory=None, maxstep=maxstep)
+    elif args.optimizer == "FIRE2":
+        optimizer = FIRE2(neb, trajectory=None, maxstep=maxstep)
+    elif args.optimizer == "MDMin":
+        optimizer = MDMin(neb, trajectory=None, maxstep=maxstep)
 
-for i in range(1, n_im - 1):
-     images[i].set_constraint()
+    # Optimize the molecule
+    for i in range(args.max_iter//200):
+        optimizer.run(fmax=args.tol, steps = 200)
+    if args.max_iter%200 != 0:
+        optimizer.run(fmax=args.tol, steps = args.max_iter%200)
 
-optimizer = FIRE(neb, trajectory=None, maxstep=0.1)
-optimizer.run(fmax=0.5, steps = 5_000)
+    print(f'''
+!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
 
-data = save_neb_results(neb.images, workingdir, 'test_01')
+Converged below: {optimizer.fmax} ! ! !
+
+!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
+'''
+    )
+    data = save_neb_results(neb.images, './step_2_prod1/01/NEB_loose', './')
+
+if __name__ == '__main__':
+    main()

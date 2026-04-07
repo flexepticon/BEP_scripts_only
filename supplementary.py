@@ -139,8 +139,11 @@ def do_neb_job(initial_path, final_path, n_im = 16, preoptimize = False, fmax = 
 def save_neb_results(images, dest, fname):
     n_images = len(images)
     energies = []
-    if fname not in os.listdir(dest):
-        os.mkdir(dest+'/'+fname)
+    if fname == './':
+        fname = ''
+    else:
+        if fname not in os.listdir(dest):
+            os.mkdir(dest+'/'+fname)
 
     for i, image in enumerate(images):
         energies.append(image.get_potential_energy())
@@ -188,3 +191,14 @@ def extract_submol_by_indices(mol, indices_to_keep):
     # Sanitize to ensure proper valences (important for force field)
     Chem.SanitizeMol(submol)
     return submol, old_to_new
+
+def delete_row_from_matrix(matrix, row):
+    row = np.array(row)
+    if row is not None:
+        res = matrix.copy()
+        matches = np.all(res == row[:, np.newaxis].T, axis=1)
+        if len(np.where(matches)[0]) != 0:
+            row_idx = np.where(matches)[0][0] 
+            res = np.delete(res, row_idx, axis=0)
+            print("deleted row:", row)
+    return res

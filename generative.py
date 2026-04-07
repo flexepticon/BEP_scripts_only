@@ -105,6 +105,9 @@ def generate_input_molecule(r1_smiles_, r2_smiles_, ring1_size_, ring2_size_):
     nitrogen_mol_id = detect_atoms_stuck_together(final, diazo_id)
     cat_mol_id = detect_atoms_stuck_together(start, cat_id)
     mol_w_all.GetAtomWithIdx(cat_id).SetAtomMapNum(3)
+    mol_w_all.GetAtomWithIdx(reaction_center).SetAtomMapNum(4)
+
+
 
     atom = mol_w_all.GetAtomWithIdx(id_2)  # idx_of_replaced_dummy is the atom that was *:2
     atom.SetNoImplicit(False)  # Allow implicit hydrogens
@@ -198,17 +201,19 @@ def generate_step_1(mol_w_all, ids, nitrogen_mol_id, cat_mol_id, factor = 1.5):
     vector_start = np.array((Rh_pos.x - c_pos.x, Rh_pos.y - c_pos.y, Rh_pos.z - c_pos.z))
 
     start = translate_selected_atoms(start, cat_mol_id, vector_start*factor)
-    final.GetAtomWithIdx(id_5).SetAtomMapNum(-2)
-    final.GetAtomWithIdx(cat_id).SetAtomMapNum(-2)
 
 
     start = remove_part_of_the_molecule(start, nitrogen_mol_id)
     final = remove_part_of_the_molecule(final, nitrogen_mol_id)
 
-    id_c5_new, _ = get_specific_dummy_and_its_neighbors(final, -2, 6)
-    id_cat_new, _ = get_specific_dummy_and_its_neighbors(final, -2, 45)
+    c1_id, _= get_specific_dummy_and_its_neighbors(final, 1, 6)
+    c2_id, _ = get_specific_dummy_and_its_neighbors(final, 2, 6)
+    cat_id, _ = get_specific_dummy_and_its_neighbors(final, 3, 45)
+    rc_id, _ = get_specific_dummy_and_its_neighbors(final, 4, 6)
+    c5_id, _ = get_specific_dummy_and_its_neighbors(final, 5, 6)
 
-    return start, final, (id_c5_new, id_cat_new)
+
+    return start, final, (c1_id, c2_id, c5_id, rc_id, cat_id)
 
 def generate_step_2(mol_w_all, ids, nitrogen_mol_id, cat_mol_id):
     """
@@ -283,20 +288,23 @@ def generate_step_2(mol_w_all, ids, nitrogen_mol_id, cat_mol_id):
     
     AllChem.EmbedMolecule(final2)
 
-    final1.GetAtomWithIdx(id_5).SetAtomMapNum(-2)
-    final1.GetAtomWithIdx(cat_id).SetAtomMapNum(-2)
-    final2.GetAtomWithIdx(id_5).SetAtomMapNum(-2)
-    final2.GetAtomWithIdx(cat_id).SetAtomMapNum(-2)
-
     final1 = remove_part_of_the_molecule(final1, nitrogen_mol_id)
     final2 = remove_part_of_the_molecule(final2, nitrogen_mol_id)
 
-    id_c5_new_1, _ = get_specific_dummy_and_its_neighbors(final1, -2, 6)
-    id_cat_new_1, _ = get_specific_dummy_and_its_neighbors(final1, -2, 45)
-    id_c5_new_2, _ = get_specific_dummy_and_its_neighbors(final2, -2, 6)
-    id_cat_new_2, _ = get_specific_dummy_and_its_neighbors(final2, -2, 45)
+    c1_id1, _= get_specific_dummy_and_its_neighbors(final1, 1, 6)
+    c2_id1, _ = get_specific_dummy_and_its_neighbors(final1, 2, 6)
+    cat_id1, _ = get_specific_dummy_and_its_neighbors(final1, 3, 45)
+    rc_id1, _ = get_specific_dummy_and_its_neighbors(final1, 4, 6)
+    c5_id1, _ = get_specific_dummy_and_its_neighbors(final1, 5, 6)
 
-    return final1, final2, (id_c5_new_1, id_cat_new_1), (id_c5_new_2, id_cat_new_2)
+    c1_id2, _= get_specific_dummy_and_its_neighbors(final2, 1, 6)
+    c2_id2, _ = get_specific_dummy_and_its_neighbors(final2, 2, 6)
+    cat_id2, _ = get_specific_dummy_and_its_neighbors(final2, 3, 45)
+    rc_id2, _ = get_specific_dummy_and_its_neighbors(final2, 4, 6)
+    c5_id2, _ = get_specific_dummy_and_its_neighbors(final2, 5, 6)
+    
+    return final1, final2, (c1_id1, c2_id1, c5_id1, rc_id1, cat_id1), (c1_id2, c2_id2, c5_id2, rc_id2, cat_id2)
+
 
 def generate_step_3(mol_w_all, ids, nitrogen_mol_id, cat_mol_id, factor = 1):
     """
@@ -384,11 +392,6 @@ def generate_step_3(mol_w_all, ids, nitrogen_mol_id, cat_mol_id, factor = 1):
     vector_start = np.array((Rh_pos.x - c_pos.x, Rh_pos.y - c_pos.y, Rh_pos.z - c_pos.z))
     final2 = translate_selected_atoms(final2, cat_mol_id, vector_start*factor)
 
-
-    final1.GetAtomWithIdx(id_5).SetAtomMapNum(-2)
-    final1.GetAtomWithIdx(cat_id).SetAtomMapNum(-2)
-    final2.GetAtomWithIdx(id_5).SetAtomMapNum(-2)
-    final2.GetAtomWithIdx(cat_id).SetAtomMapNum(-2)
     final1 = break_bond(final1, id_5, reaction_center)
     final2 = break_bond(final2, id_5, reaction_center)
     final1 = make_bond(final1, id_5, reaction_center, bo=2)
@@ -397,9 +400,16 @@ def generate_step_3(mol_w_all, ids, nitrogen_mol_id, cat_mol_id, factor = 1):
     final1 = remove_part_of_the_molecule(final1, nitrogen_mol_id)
     final2 = remove_part_of_the_molecule(final2, nitrogen_mol_id)
 
-    id_c5_new_1, _ = get_specific_dummy_and_its_neighbors(final1, -2, 6)
-    id_cat_new_1, _ = get_specific_dummy_and_its_neighbors(final1, -2, 45)
-    id_c5_new_2, _ = get_specific_dummy_and_its_neighbors(final2, -2, 6)
-    id_cat_new_2, _ = get_specific_dummy_and_its_neighbors(final2, -2, 45)
+    c1_id1, _= get_specific_dummy_and_its_neighbors(final1, 1, 6)
+    c2_id1, _ = get_specific_dummy_and_its_neighbors(final1, 2, 6)
+    cat_id1, _ = get_specific_dummy_and_its_neighbors(final1, 3, 45)
+    rc_id1, _ = get_specific_dummy_and_its_neighbors(final1, 4, 6)
+    c5_id1, _ = get_specific_dummy_and_its_neighbors(final1, 5, 6)
 
-    return final1, final2, (id_c5_new_1, id_cat_new_1), (id_c5_new_2, id_cat_new_2)
+    c1_id2, _= get_specific_dummy_and_its_neighbors(final2, 1, 6)
+    c2_id2, _ = get_specific_dummy_and_its_neighbors(final2, 2, 6)
+    cat_id2, _ = get_specific_dummy_and_its_neighbors(final2, 3, 45)
+    rc_id2, _ = get_specific_dummy_and_its_neighbors(final2, 4, 6)
+    c5_id2, _ = get_specific_dummy_and_its_neighbors(final2, 5, 6)
+    
+    return final1, final2, (c1_id1, c2_id1, c5_id1, rc_id1, cat_id1), (c1_id2, c2_id2, c5_id2, rc_id2, cat_id2)
